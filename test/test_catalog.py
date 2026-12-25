@@ -1,6 +1,7 @@
 import sys, unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
+import build_catalog as c
 from build_catalog import canonical,export
 class CatalogTests(unittest.TestCase):
  def test_same_portal_id_merges_alias_domains(self):
@@ -12,6 +13,12 @@ class CatalogTests(unittest.TestCase):
  def test_old_unreviewed_rows_are_not_added(self):
   rows=[{'link':f'https://x.com/{d}','price_usd':100000,'last_seen':d,'_run':d} for d in ('2026-09-01','2026-12-01')]
   out,_=export([],'bangkok','buy',{},rows,'2026-10-01');self.assertEqual([r['lastSeen'] for r in out],['2026-12-01'])
+ def test_repeated_ads_become_one_card(self):
+  a={'rentalCategory':'office','localPrice':7e6,'area':65,'beds':2,'geo':'street','lat':1,'lng':2,'alternatives':[]}
+  out=c.collapse([a|{'title':'A','url':'u1','lastSeen':'2026-12-01'},a|{'title':'B','url':'u2','lastSeen':'2026-12-02'},a|{'title':'C','url':'u3','lastSeen':'2026-12-02','lat':9}])
+  self.assertEqual([(r['url'],r['alternatives']) for r in out],[('u2',['u1']),('u3',[])])
+ def test_phone_numbers_are_removed_but_prices_stay(self):
+  r=c.scrub([{'title':'Flat 0901 234 567 at 2.600.000.000'}])[0]['title'];self.assertEqual(r,'Flat [phone removed] at 2.600.000.000')
  def test_unknown_evidence_is_not_upgraded(self):
   out,_=export([{'link':'https://x.com/1','price_usd':100000}],'saigon','buy',{});self.assertEqual(out[0]['ownership'],'unknown');self.assertIsNone(out[0]['lastSeen'])
  def test_review_rows_are_flagged_and_never_replace_reviewed_rows(self):

@@ -14,6 +14,25 @@ def canonical(link):
   if m:return 'fazwaz:'+m.group(1)
  q=urlencode(sorted((k,v) for k,v in parse_qsl(u.query) if not k.lower().startswith('utm_') and k.lower() not in ('fbclid','gclid')))
  return urlunsplit(('https',host,u.path.rstrip('/'),q,''))
+PHONE=re.compile(r'(?<![A-Za-z\d/.-])(?:\+?84|\+?66|0)[ .-]?\d{1,3}(?:[ .-]?\d{3}){2}\d?(?!\d)')
+def scrub(rows):
+ """Advertisers put phone numbers in titles; the public app does not repeat them."""
+ for r in rows:
+  for k in ('title','notes','position'):
+   if isinstance(r.get(k),str):r[k]=PHONE.sub('[phone removed]',r[k])
+ return rows
+def collapse(rows):
+ """Same street, price, size and bedrooms, or same title, price and size: one card, newest first, other links kept."""
+ seen={};out=[]
+ for r in sorted(rows,key=lambda r:r.get('lastSeen') or '',reverse=True):
+  base=(r.get('rentalCategory'),r.get('localPrice'),r.get('area'))
+  keys=[base+(r['title'].casefold().strip(),)] if None not in base[1:] else []
+  if keys and r.get('geo') and r['geo']!='district':keys.append(base+(r.get('beds'),r['lat'],r['lng']))
+  first=next((seen[k] for k in keys if k in seen),None)
+  if first:first['alternatives']=[*first['alternatives'],r['url'],*r['alternatives']];continue
+  out.append(r)
+  for k in keys:seen[k]=r
+ return out
 GEO=None
 def load_geo(workspace):
  global GEO
@@ -116,7 +135,8 @@ def localise_images(rows,out):
 def build_hcmc_rental(workflows,reports,out,photos):
  rental=workflows/'hcmc-rental-research/state.json'
  state=json.loads(rental.read_text()) if rental.exists() else {'rows':[],'last_run':None}
- rows,merged=export(state['rows'],'saigon','rent',photos,reviews(reports,'hcmc-rental-research') if reports else (),cutoff('rent'))
+ rows,merged=export(state['rows'],'saigon','rent',photos,reviews(reports,'hcmc-rental-research') if reports else (),cutoff('buy'))  # small list: kept as long as sales, its date is on the card
+ found=len(rows);rows=scrub(collapse(rows));merged+=found-len(rows)
  data={'city':'saigon','mode':'rent','lastRun':max([state.get('last_run') or '']+[r.get('lastSeen') or '' for r in rows]) or None,'rows':rows,'duplicatesMerged':merged,'status':'available' if rows else 'not-yet-scanned'}
  (out/'data/saigon-rent.json').write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')))
  return data
@@ -147,7 +167,7 @@ def main():
  cache.write_text(json.dumps(photos,separators=(',',':')))
  catalog=[]
  for city,mode,folder in [('saigon','buy','hcmc-property-research'),('bangkok','buy','bangkok-property-research'),('bangkok','rent','bangkok-rental-research')]:
-  state=json.loads((a.workflows/folder/'state.json').read_text());rows,merged=export(state['rows'],city,mode,photos,reviews(a.reports,folder) if a.reports else (),cutoff(mode))
+  state=json.loads((a.workflows/folder/'state.json').read_text());rows,merged=export(state['rows'],city,mode,photos,reviews(a.reports,folder) if a.reports else (),cutoff(mode));scrub(rows)
   if city=='saigon':print('  localised saigon thumbnails:',localise_images(rows,out))
   data={'city':city,'mode':mode,'lastRun':max([state.get('last_run') or '']+[r['lastSeen'] or '' for r in rows if r.get('review')]) or None,'rows':rows,'duplicatesMerged':merged,'status':'available','mapped':sum(1 for r in rows if r.get('geo') and r['geo']!='district'),'unverified':sum(1 for r in rows if r.get('review'))}
   file=f'{city}-{mode}.json';(out/'data'/file).write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')))
