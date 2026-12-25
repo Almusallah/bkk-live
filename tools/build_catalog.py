@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a compact unified catalog from observed scanner records. No network or invented rows."""
-import argparse,base64,hashlib,io,json,re,subprocess,sys
+import argparse,base64,datetime as dt,hashlib,io,json,re,subprocess,sys
 from pathlib import Path
 from urllib.parse import urlsplit,urlunsplit,parse_qsl,urlencode
 from hcmc_rental_rules import assess
@@ -37,7 +37,10 @@ def reviews(reports,folder):
    if not isinstance(r.get('rent_usd' if 'rental' in folder else 'price_usd'),(int,float)):continue
    out.append(r|{'_run':journal.parent.name})
  return out
-def export(rows,city,mode,photos,review_rows=()):
+def cutoff(mode):
+ """Unreviewed observations stop being shown after this date: rentals go fast, sales slower."""
+ return (dt.date.today()-dt.timedelta(days=45 if mode=='rent' else 90)).isoformat()
+def export(rows,city,mode,photos,review_rows=(),oldest=''):
  records={};merged=0;added=0;refreshed=0
  for r in rows:
   if city=='saigon' and mode=='rent' and assess(r)[0]=='rejected':continue
@@ -68,6 +71,7 @@ def export(rows,city,mode,photos,review_rows=()):
   if not key:continue
   ident=hashlib.sha256((f'{city}:{mode}:{key}'+(f":{r.get('rental_category','')}" if city=='saigon' and mode=='rent' else '')).encode()).hexdigest()[:16];seen=r.get('last_seen') or r['_run']
   old=records.get(ident)
+  if not old and seen<oldest:continue
   if city=='saigon' and mode=='rent':
    if old and seen < (old.get('lastSeen') or ''):continue
    if assess(r)[0]=='rejected':
@@ -94,7 +98,7 @@ def localise_images(rows,out):
  n=0
  for row in rows:
   img=row.get('image') or ''
-  if not img.startswith('https://') :continue
+  if not img.startswith('https://') or 'cdn.chotot.com/' in img:continue  # Cho Tot photos load directly
   name=hashlib.sha256(img.encode()).hexdigest()[:24]+'.jpg';path=out/'images'/name
   if not path.exists():
    ref=urlsplit(row['url']);referer=f'{ref.scheme}://{ref.netloc}/'
@@ -112,7 +116,7 @@ def localise_images(rows,out):
 def build_hcmc_rental(workflows,reports,out,photos):
  rental=workflows/'hcmc-rental-research/state.json'
  state=json.loads(rental.read_text()) if rental.exists() else {'rows':[],'last_run':None}
- rows,merged=export(state['rows'],'saigon','rent',photos,reviews(reports,'hcmc-rental-research') if reports else ())
+ rows,merged=export(state['rows'],'saigon','rent',photos,reviews(reports,'hcmc-rental-research') if reports else (),cutoff('rent'))
  data={'city':'saigon','mode':'rent','lastRun':max([state.get('last_run') or '']+[r.get('lastSeen') or '' for r in rows]) or None,'rows':rows,'duplicatesMerged':merged,'status':'available' if rows else 'not-yet-scanned'}
  (out/'data/saigon-rent.json').write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')))
  return data
@@ -143,7 +147,7 @@ def main():
  cache.write_text(json.dumps(photos,separators=(',',':')))
  catalog=[]
  for city,mode,folder in [('saigon','buy','hcmc-property-research'),('bangkok','buy','bangkok-property-research'),('bangkok','rent','bangkok-rental-research')]:
-  state=json.loads((a.workflows/folder/'state.json').read_text());rows,merged=export(state['rows'],city,mode,photos,reviews(a.reports,folder) if a.reports else ())
+  state=json.loads((a.workflows/folder/'state.json').read_text());rows,merged=export(state['rows'],city,mode,photos,reviews(a.reports,folder) if a.reports else (),cutoff(mode))
   if city=='saigon':print('  localised saigon thumbnails:',localise_images(rows,out))
   data={'city':city,'mode':mode,'lastRun':max([state.get('last_run') or '']+[r['lastSeen'] or '' for r in rows if r.get('review')]) or None,'rows':rows,'duplicatesMerged':merged,'status':'available','mapped':sum(1 for r in rows if r.get('geo') and r['geo']!='district'),'unverified':sum(1 for r in rows if r.get('review'))}
   file=f'{city}-{mode}.json';(out/'data'/file).write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')))

@@ -9,6 +9,9 @@ class CatalogTests(unittest.TestCase):
  def test_distinct_query_ids_and_cities_stay_distinct(self):
   self.assertNotEqual(canonical('https://x.com/item?id=1'),canonical('https://x.com/item?id=2'))
   rows=[{'link':'https://x.com/1','price_usd':100000}];a,_=export(rows,'saigon','buy',{});b,_=export(rows,'bangkok','buy',{});self.assertNotEqual(a[0]['id'],b[0]['id'])
+ def test_old_unreviewed_rows_are_not_added(self):
+  rows=[{'link':f'https://x.com/{d}','price_usd':100000,'last_seen':d,'_run':d} for d in ('2026-09-01','2026-12-01')]
+  out,_=export([],'bangkok','buy',{},rows,'2026-10-01');self.assertEqual([r['lastSeen'] for r in out],['2026-12-01'])
  def test_unknown_evidence_is_not_upgraded(self):
   out,_=export([{'link':'https://x.com/1','price_usd':100000}],'saigon','buy',{});self.assertEqual(out[0]['ownership'],'unknown');self.assertIsNone(out[0]['lastSeen'])
  def test_review_rows_are_flagged_and_never_replace_reviewed_rows(self):
