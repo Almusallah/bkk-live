@@ -17,6 +17,12 @@ class CatalogTests(unittest.TestCase):
   a={'rentalCategory':'office','localPrice':7e6,'area':65,'beds':2,'geo':'street','lat':1,'lng':2,'alternatives':[]}
   out=c.collapse([a|{'title':'A','url':'u1','lastSeen':'2026-12-01'},a|{'title':'B','url':'u2','lastSeen':'2026-12-02'},a|{'title':'C','url':'u3','lastSeen':'2026-12-02','lat':9}])
   self.assertEqual([(r['url'],r['alternatives']) for r in out],[('u2',['u1']),('u3',[])])
+ def test_changed_portal_links_keep_one_card_and_its_id(self):
+  a={'localPrice':4200000,'area':46.0,'beds':2,'alternatives':[],'source':'p','review':True,'image':''}
+  old=a|{'id':'old','title':'Aspire Thapra Bangkok near BTS','url':'u1','firstSeen':'2027-01-01','lastSeen':'2027-01-01'}
+  new=a|{'id':'new','title':'Aspire - Thapra','url':'u2','firstSeen':'2027-01-02','lastSeen':'2027-01-02'}
+  out=c.same_home([new,old,new|{'id':'x','title':'Other Tower','url':'u3'}])
+  self.assertEqual([(r['id'],r['url'],r['alternatives']) for r in out],[('old','u2',['u1']),('x','u3',[])])
  def test_phone_numbers_are_removed_but_prices_stay(self):
   r=c.scrub([{'title':'Flat 0901 234 567 at 2.600.000.000'}])[0]['title'];self.assertEqual(r,'Flat [phone removed] at 2.600.000.000')
  def test_unknown_evidence_is_not_upgraded(self):

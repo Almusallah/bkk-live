@@ -33,6 +33,25 @@ def collapse(rows):
   out.append(r)
   for k in keys:seen[k]=r
  return out
+def plain(title):return re.sub(r'[^a-z0-9\u0e00-\u0e7f]','',(title or '').casefold())
+def same_home(rows):
+ """For sale: same price, size and bedrooms in the same building is one card, even when a portal changes its links.
+ The first card keeps its id (saved shortlists still find it) and takes link, photo, date and position from the newest."""
+ groups={};out=[]
+ for r in sorted(rows,key=lambda r:(bool(r.get('review')),r.get('firstSeen') or '',r.get('lastSeen') or '')):
+  name=plain(r.get('title'));key=(r.get('localPrice'),r.get('area'),r.get('beds'))
+  if None in key or len(name)<6:out.append(r);continue
+  first=next((x for n,x in groups.setdefault(key,[]) if n.startswith(name) or name.startswith(n)),None)
+  if not first:groups[key].append((name,r));out.append(r);continue
+  links=[*first['alternatives'],*r['alternatives']]
+  first['mergedIds']=[*first.get('mergedIds',[]),r['id']]  # the app moves saved homes to the remaining card
+  if (r.get('lastSeen') or '')>(first.get('lastSeen') or ''):
+   links.append(first['url']);first|={k:r[k] for k in ('url','source','lastSeen')}
+   if r.get('image'):first['image']=r['image']
+   if r.get('geo') and r['geo']!='district':first|={k:r[k] for k in ('lat','lng','geo')}
+  else:links.append(r['url'])
+  first['alternatives']=[x for x in dict.fromkeys(links) if x!=first['url']]
+ return out
 GEO=None
 def load_geo(workspace):
  global GEO
@@ -168,6 +187,7 @@ def main():
  catalog=[]
  for city,mode,folder in [('saigon','buy','hcmc-property-research'),('bangkok','buy','bangkok-property-research'),('bangkok','rent','bangkok-rental-research')]:
   state=json.loads((a.workflows/folder/'state.json').read_text());rows,merged=export(state['rows'],city,mode,photos,reviews(a.reports,folder) if a.reports else (),cutoff(mode));scrub(rows)
+  if mode=='buy':found=len(rows);rows=same_home(rows);merged+=found-len(rows)
   if city=='saigon':print('  localised saigon thumbnails:',localise_images(rows,out))
   data={'city':city,'mode':mode,'lastRun':max([state.get('last_run') or '']+[r['lastSeen'] or '' for r in rows if r.get('review')]) or None,'rows':rows,'duplicatesMerged':merged,'status':'available','mapped':sum(1 for r in rows if r.get('geo') and r['geo']!='district'),'unverified':sum(1 for r in rows if r.get('review'))}
   file=f'{city}-{mode}.json';(out/'data'/file).write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')))
