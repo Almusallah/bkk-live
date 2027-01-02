@@ -5,7 +5,7 @@ You start with zero context: this file is the complete procedure. The user is no
 never ask questions; make reasonable choices and record them in the log.
 
 **Goal:** refresh the scored table of Bangkok CONDOMINIUMS a foreigner can legally buy
-(USD 80,000–200,000 at this run's live rate, 2+ bedrooms, condominium title only), then
+(USD 80,000–400,000 at this run's live rate, 2+ bedrooms, condominium title only), then
 publish `docs/bangkok.html` and push everything back to this repo. The push IS the
 deliverable — GitHub Pages serves `docs/` to the user's phone app.
 
@@ -29,7 +29,7 @@ Read `skills/bangkok-property-research/SKILL.md`, `references/sources.md`,
 curl -s https://open.er-api.com/v6/latest/USD   # -> rates.THB
 export BKK_RATE=<that number>  BKK_TODAY=$(date +%F)
 ```
-Band = 80,000×rate … 200,000×rate THB. Use this run's rate for every conversion.
+Band = 80,000×rate … 400,000×rate THB. Use this run's rate for every conversion.
 
 ## 2. FazWaz server-side harvest (the bulk of the data — do this FIRST)
 ```bash
@@ -55,7 +55,7 @@ python3 $BKK_SKILL_DIR/scripts/harvest_thailand_property.py    # -> thailand_pro
 ```bash
 python3 - <<'EOF'
 import json, os
-RATE=float(os.environ["BKK_RATE"]); LO,HI=round(80000*RATE),round(200000*RATE)
+RATE=float(os.environ["BKK_RATE"]); LO,HI=round(80000*RATE),round(400000*RATE)
 rows=json.load(open("livinginsider_all.json"))
 inband=[r for r in rows if r["bedrooms"] and r["bedrooms"]>=2 and r["sqm"] and LO<=r["price_thb"]<=HI]
 json.dump(inband,open("livinginsider.json","w"),ensure_ascii=False); print("livinginsider.json",len(inband))
